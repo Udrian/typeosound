@@ -1,13 +1,13 @@
 {
   "name": "TypeOSound",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "externals": [
     "Assets/Icons/**;dev"
   ],
   "dependencies": [
-    "Udrian@TypeOCore-1.0.0",
-    "Udrian@TypeOTK-1.0.1",
-    "Udrian@TypeD-1.0.1;dev",
+    "Udrian@TypeOCore-2.1.0",
+    "Udrian@TypeOTK-2.1.0",
+    "Udrian@TypeD-1.2.0;dev",
     "OpenTK.Audio.OpenAL-4.9.4;nuget",
     "Silk.NET.OpenAL.Soft.Native-1.23.1;nuget",
     "NAudio.Core-2.2.1;nuget",

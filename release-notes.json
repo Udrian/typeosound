@@ -1,3 +1,14 @@
 {
-  "releases": []
+  "releases": [
+    {
+      "version": "1.0.0",
+      "features": [
+        "Load WAV, Ogg Vorbis, and MP3 sound content using OpenAL.",
+        "Add sound components with playback controls, events, looping, volume, pitch, and owner-scoped lifetime management.",
+        "Preview sound in the content panel, property editor, and content selector, including seeking."
+      ],
+      "fixes": [],
+      "breakingChanges": []
+    }
+  ]
 }

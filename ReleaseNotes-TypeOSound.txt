@@ -1,3 +1,7 @@
+TypeOSound 1.0.0
+
+Added WAV, Ogg Vorbis and MP3 playback, sound components, and editor previews.
+
 TypeOSound 0.1.0
 
 Initial runtime, editor and test project scaffold. Audio playback is not yet implemented.
