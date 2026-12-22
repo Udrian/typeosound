@@ -1,7 +1,7 @@
 using OpenTK.Audio.OpenAL;
 using TypeOEngine.Typedeaf.Core.Attributes;
 using TypeOEngine.Typedeaf.Core.Engine;
-using TypeOEngine.Typedeaf.Sound.Services;
+using TypeOEngine.Typedeaf.Core.Engine.Contents;
 
 namespace TypeOEngine.Typedeaf.Sound.Contents;
 
@@ -12,7 +12,7 @@ public sealed class TKSound : Sound
     private Context Context { get; set; }
 
     [TypeOInject]
-    private SoundManagerService SoundManager { get; set; }
+    internal ContentLoader ContentLoader { get; private set; }
 
     private AudioDevice AudioDevice { get; set; }
     private int Buffer { get; set; }
@@ -32,7 +32,7 @@ public sealed class TKSound : Sound
         try
         {
             var decoded = AudioDecoder.Decode(path);
-            AudioDevice = SoundManager.Audio;
+            AudioDevice = Context.Modules.OfType<SoundModule>().Single().Audio;
             Buffer = AudioDevice.CreateBuffer(decoded);
             Channels = decoded.Channels;
             SampleRate = decoded.SampleRate;

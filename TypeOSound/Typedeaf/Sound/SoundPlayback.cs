@@ -1,5 +1,4 @@
 using TypeOEngine.Typedeaf.Sound.Contents;
-using TypeOEngine.Typedeaf.Sound.Services;
 
 namespace TypeOEngine.Typedeaf.Sound;
 
@@ -16,15 +15,17 @@ public enum SoundPlaybackState
     Stopped
 }
 
-/// <summary>Identifies one playback instance managed by a <see cref="SoundManagerService"/>.</summary>
+/// <summary>Identifies one playback instance owned by a <see cref="Sound"/>.</summary>
 public sealed class SoundPlayback
 {
-    internal SoundPlayback(SoundManagerService owner, AudioDevice.PlaybackSource source)
+    internal SoundPlayback(Sound owner, AudioDevice device, AudioDevice.PlaybackSource source)
     {
         Owner = owner;
+        Device = device;
         Source = source;
     }
 
-    internal SoundManagerService Owner { get; }
+    internal Sound Owner { get; }
+    internal AudioDevice Device { get; }
     internal AudioDevice.PlaybackSource Source { get; }
 }

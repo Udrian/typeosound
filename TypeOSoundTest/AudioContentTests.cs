@@ -4,9 +4,11 @@ using NAudio.Wave;
 using TypeOEngine.Typedeaf.Core;
 using TypeOEngine.Typedeaf.Core.Attributes;
 using TypeOEngine.Typedeaf.Core.Engine;
+using TypeOEngine.Typedeaf.Core.Engine.Contents;
 using TypeOEngine.Typedeaf.Sound;
 using TypeOEngine.Typedeaf.Sound.Contents;
-using TypeOEngine.Typedeaf.Sound.Services;
+using Sound = TypeOEngine.Typedeaf.Sound.Contents.Sound;
+using RuntimeSound = TypeOEngine.Typedeaf.Sound.Sound;
 
 namespace TypeOSoundTest;
 
@@ -91,6 +93,7 @@ public class AudioContentTests
         try
         {
             runtime.Start();
+            Assert.Same(runtime.Context.Game.ContentLoader, ((AudioTestGame)runtime.Context.Game).InjectedContentLoader);
             var loader = runtime.Context.Game.ContentLoader;
             var invalidFile = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.flac");
             try
@@ -156,10 +159,12 @@ public class AudioContentTests
         try
         {
             runtime.Start();
-            var manager = runtime.Context.GetService<SoundManagerService>();
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            Assert.Same(scene.Sounds, scene.OtherSounds);
+            var manager = scene.Sounds.Create<RuntimeSound>();
             Assert.NotNull(manager);
             Assert.True(manager.Initialized);
-            Assert.Same(manager, ((AudioTestGame)runtime.Context.Game).SoundManager);
+            Assert.Same(runtime.Context.Game.ContentLoader, manager.ContentLoader);
             var sound = runtime.Context.Game.ContentLoader.LoadContent<Sound>(Fixture("tone.wav"));
             var first = manager.CreatePlayback(sound);
             var second = manager.CreatePlayback(sound);
@@ -183,7 +188,7 @@ public class AudioContentTests
             manager.Play(first);
             manager.Play(second);
             Assert.Equal(SoundPlaybackState.Playing, manager.GetState(first));
-            manager.Pause(first);
+            manager.PausePlayback(first);
             Assert.Equal(SoundPlaybackState.Paused, manager.GetState(first));
             manager.Play(first);
             Assert.Equal(SoundPlaybackState.Playing, manager.GetState(first));
@@ -228,8 +233,8 @@ public class AudioContentTests
         {
             runtime.Start();
             otherRuntime.Start();
-            var manager = runtime.Context.GetService<SoundManagerService>();
-            var otherManager = otherRuntime.Context.GetService<SoundManagerService>();
+            var manager = runtime.Context.Game.Scenes.SetScene<AudioTestScene>().Sounds.Create<RuntimeSound>();
+            var otherManager = otherRuntime.Context.Game.Scenes.SetScene<AudioTestScene>().Sounds.Create<RuntimeSound>();
             var loader = runtime.Context.Game.ContentLoader;
             var sound = loader.LoadContent<Sound>(Fixture("tone.wav"));
             var otherSound = loader.LoadContent<Sound>(Fixture("tone.ogg"));
@@ -296,15 +301,313 @@ public class AudioContentTests
         }
     }
 
+    [Fact]
+    public void SoundComponent_ManagesOverlappingPlaybackInputsAndCompletion()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("sound-logic").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var loader = runtime.Context.Game.ContentLoader;
+            var sound = loader.LoadContent<Sound>(Fixture("tone.wav"));
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            var logic = scene.Sounds.Create<RuntimeSound>();
+            var plays = 0;
+            var stops = 0;
+            var pauses = 0;
+            var resumes = 0;
+            var completions = 0;
+            logic.OnPlay.Subscribe(_ => plays++);
+            logic.OnStop.Subscribe(_ => stops++);
+            logic.OnPause.Subscribe(_ => pauses++);
+            logic.OnResume.Subscribe(_ => resumes++);
+            logic.OnComplete.Subscribe(_ => completions++);
+            Assert.False(logic.AutoPlay);
+            Assert.True(logic.AllowOverlap);
+            Assert.Throws<InvalidOperationException>(logic.Play);
+            logic.Content = sound;
+            logic.Looping = true;
+            logic.Play();
+            logic.Play();
+            var manager = logic;
+            var active = (List<SoundPlayback>)typeof(RuntimeSound).GetField("Playbacks",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(logic)!;
+            var first = active[0];
+            var second = active[1];
+            logic.Volume = 0.3f;
+            logic.Pitch = 1.5f;
+            Assert.Equal(0.3f, manager.GetVolume(first), 3);
+            Assert.Equal(0.3f, manager.GetVolume(second), 3);
+            Assert.Equal(1.5f, manager.GetPitch(first), 3);
+            Assert.True(manager.GetLooping(second));
+            Assert.Throws<ArgumentOutOfRangeException>(() => logic.Volume = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => logic.Pitch = 0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => logic.Pitch = double.Epsilon);
+            Assert.Throws<ArgumentOutOfRangeException>(() => logic.Volume = double.MaxValue);
+            logic.Pause = true;
+            Assert.Equal(SoundPlaybackState.Paused, manager.GetState(first));
+            Assert.Equal(SoundPlaybackState.Paused, manager.GetState(second));
+            logic.Resume();
+            Assert.Equal(SoundPlaybackState.Playing, manager.GetState(first));
+            Assert.Equal(1, pauses);
+            Assert.Equal(1, resumes);
+            logic.Stop();
+            Assert.Equal(2, plays);
+            Assert.Equal(2, stops);
+            Assert.Equal(0, completions);
+
+            logic.AllowOverlap = false;
+            logic.Play();
+            logic.Play();
+            Assert.Equal(3, stops);
+            logic.Stop();
+            Assert.Equal(4, stops);
+
+            logic.AllowOverlap = true;
+            logic.Looping = false;
+            logic.Pitch = 1;
+            logic.Play();
+            logic.Play();
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                logic.Update(0);
+                return completions == 2;
+            }, TimeSpan.FromSeconds(5)));
+            logic.Update(0);
+            Assert.Equal(2, completions);
+            Assert.Equal(4, stops);
+
+            logic.Looping = true;
+            logic.Play();
+            loader.UnloadContent(sound);
+            logic.Update(0);
+            logic.Stop();
+            Assert.Equal(2, completions);
+            Assert.Equal(4, stops);
+            Assert.Throws<InvalidOperationException>(logic.Play);
+        }
+        finally
+        {
+            try
+            {
+                if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+            }
+        }
+    }
+
+    [Fact]
+    public void SoundComponent_AutoPlayWaitsForConfiguredContentAndRunsOnlyOnce()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("sound-auto").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            var logic = scene.Sounds.Create<RuntimeSound>();
+            var plays = 0;
+            logic.OnPlay.Subscribe(_ => plays++);
+            logic.AutoPlay = true;
+            logic.Update(0);
+            Assert.Equal(0, plays);
+            logic.Content = runtime.Context.Game.ContentLoader.LoadContent<Sound>(Fixture("tone.wav"));
+            logic.Update(0);
+            logic.Update(0);
+            Assert.Equal(1, plays);
+        }
+        finally
+        {
+            try
+            {
+                if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("scene")]
+    [InlineData("entity")]
+    [InlineData("logic")]
+    public void SoundComponent_UpdatesAndReleasesWithEachSupportedParent(string parentKind)
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("sound-owner").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            var entity = scene.Entities.Create<TypeOEngine.Typedeaf.Core.Entities.Entity>("entity");
+            var logic = entity.Logics.Create<AudioTestLogic>(id: "logic");
+            TypeOObject owner = parentKind switch
+            {
+                "scene" => scene,
+                "entity" => entity,
+                _ => logic
+            };
+            var manager = runtime.Context.GetOrCreateInjection<SoundManager>(owner);
+            var component = manager.Create<RuntimeSound>("sound");
+            var ownerPath = ((owner as TypeOEngine.Typedeaf.Core.Engine.Interfaces.IHasParent)?.FullParentPath ?? "") + owner.ID;
+            Assert.Same(component, manager.GetSoundByID<RuntimeSound>($"{ownerPath}/sound"));
+            Assert.Throws<InvalidOperationException>(() => component.Parent = null);
+            component.Content = runtime.Context.Game.ContentLoader.LoadContent<Sound>(Fixture("tone.wav"));
+            component.Looping = true;
+            component.AutoPlay = true;
+            var plays = 0;
+            component.OnPlay.Subscribe(_ => plays++);
+            scene.UpdateLoop.Update(0);
+            scene.UpdateLoop.Update(0);
+            Assert.Equal(1, plays);
+
+            if (parentKind == "scene") runtime.Context.Game.Scenes.ClearScenes();
+            else if (parentKind == "entity") entity.Remove();
+            else entity.Logics.Destroy(logic);
+            Assert.False(component.Initialized);
+            Assert.Null(manager.GetSoundByID<RuntimeSound>($"{ownerPath}/sound"));
+            scene.UpdateLoop.Update(0);
+        }
+        finally
+        {
+            try
+            {
+                if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+            }
+        }
+    }
+
+    [Fact]
+    public void SoundManager_RollsBackFailedSoundInitialization()
+    {
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("sound-failure").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            var manager = scene.Sounds;
+            Assert.Throws<InvalidOperationException>(() => manager.Create<FailingSound>("sound"));
+            Assert.Null(manager.GetSoundByID<RuntimeSound>($"{scene.ID}/sound"));
+            var replacement = manager.Create<RuntimeSound>("sound");
+            Assert.True(replacement.Initialized);
+        }
+        finally
+        {
+            if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+        }
+    }
+
+    public class FailingSound : RuntimeSound
+    {
+        protected override void Initialize() => throw new InvalidOperationException("Initialization failed.");
+    }
+
+    [Fact]
+    public void SoundManager_IsCleanedUpWhenParentInitializationFails()
+    {
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("parent-failure").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            Assert.Throws<InvalidOperationException>(() => runtime.Context.Game.Scenes.SetScene<FailingParentScene>());
+            Assert.NotNull(FailingParentScene.CreatedManager);
+            Assert.False(FailingParentScene.CreatedManager.Initialized);
+        }
+        finally
+        {
+            if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+        }
+    }
+
+    public class FailingParentScene : Scene
+    {
+        public static SoundManager CreatedManager { get; private set; }
+        [TypeOInject]
+        public SoundManager Sounds { get; private set; }
+        protected override void Initialize()
+        {
+            CreatedManager = Sounds;
+            throw new InvalidOperationException("Parent initialization failed.");
+        }
+        protected override void Cleanup() { }
+        public override void Update(double dt) { }
+        public override void Draw() { }
+        public override void OnEnter(Scene from) { }
+        public override void OnExit(Scene to) { }
+    }
+
+    [Fact]
+    public void SoundManager_CleansUpWhenParentIsDestroyedDuringInitialization()
+    {
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("sound-reentrant").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var scene = runtime.Context.Game.Scenes.SetScene<AudioTestScene>();
+            var logic = scene.Logics.Create<AudioTestLogic>(id: "logic");
+            var manager = runtime.Context.GetOrCreateInjection<SoundManager>(logic);
+            Assert.Throws<InvalidOperationException>(() => manager.Create<ParentDestroyingSound>("sound"));
+            Assert.False(logic.Initialized);
+            Assert.Null(runtime.Context.GetTypeOObjectByID<RuntimeSound>($"{scene.ID}/logic/sound"));
+            manager.Clear();
+        }
+        finally
+        {
+            if (runtime.Context.Game.Initialized) runtime.Context.Cleanup();
+        }
+    }
+
+    public class ParentDestroyingSound : RuntimeSound
+    {
+        protected override void Initialize()
+        {
+            var logic = (Logic)Parent;
+            logic.LogicManager.Destroy(logic);
+        }
+    }
+
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 
     public class AudioTestGame : Game
     {
         [TypeOInject]
-        public SoundManagerService SoundManager { get; private set; } = null!;
+        public ContentLoader InjectedContentLoader { get; private set; } = null!;
 
         public AudioTestGame() => RunSynchronously = false;
         public override void Update(double dt) { }
         public override void Draw() { }
+    }
+
+    public class AudioTestScene : Scene
+    {
+        [TypeOInject]
+        public SoundManager Sounds { get; private set; } = null!;
+        [TypeOInject]
+        public SoundManager OtherSounds { get; private set; } = null!;
+        public override void Update(double dt) { }
+        public override void Draw() { }
+        public override void OnEnter(Scene from) { }
+        public override void OnExit(Scene to) { }
+        protected override void Cleanup() { }
+    }
+
+    public class AudioTestLogic : Logic
+    {
+        protected override void Initialize() { }
+        protected override void Cleanup() { }
+        public override void Update(double dt) { }
     }
 }

@@ -6,7 +6,8 @@ TypeOTK and TypeD (editor only).
 ## Audio content
 
 Load `SoundModule` when configuring TypeO, then use
-`ContentLoader.LoadContent<Sound>(path)` to load a WAV (8-, 16-, 24- or 32-bit uncompressed PCM),
+`ContentLoader.LoadContent<SoundContent>(path)` (with `SoundContent` aliased to
+`TypeOEngine.Typedeaf.Sound.Contents.Sound`) to load a WAV (8-, 16-, 24- or 32-bit uncompressed PCM),
 Ogg Vorbis or MP3 file. Mono and stereo audio is decoded into a 16-bit OpenAL
 buffer. The whole file is kept in memory; streaming is not yet implemented.
 Ogg files must contain a single logical Vorbis stream.
@@ -14,38 +15,50 @@ Ogg files must contain a single logical Vorbis stream.
 In TypeD, WAV, Ogg Vorbis and MP3 files appear as sound content with a default
 sound thumbnail and can be selected for compatible content properties.
 
+Add a sound component under a scene, entity or logic to configure its
+sound, volume, pitch, looping, auto-play and overlapping playback. Auto-play is
+off and overlapping is enabled by default. The component exposes Play, Stop,
+Pause, Unpause and Resume inputs and OnPlay, OnPause, OnResume, OnStop and
+OnComplete outputs. OnComplete fires once per naturally finished playback.
+`TypeOEngine.Typedeaf.Sound.Sound` derives directly from `TypeOObject`, not
+`Logic`. Inject a `SoundManager` into a scene, entity, or logic and create
+sounds with `Sounds.Create<Sound>()`. The manager cleans them up when the
+parent is removed. The audio asset is assigned through the `Content` property.
+TypeD adds the manager injection automatically for parents with sound children.
+
 ```csharp
 using TypeOEngine.Typedeaf.Core.Engine;
 using TypeOEngine.Typedeaf.Sound;
-using TypeOEngine.Typedeaf.Sound.Contents;
-using TypeOEngine.Typedeaf.Sound.Services;
+using TypeOEngine.Typedeaf.Core.Attributes;
+using SoundContent = TypeOEngine.Typedeaf.Sound.Contents.Sound;
 
 // Configure the game:
 typeO.LoadModule<SoundModule>();
 
-// Once typeO has started:
-var runtime = (TypeO)typeO;
-var contentLoader = runtime.Context.Game.ContentLoader;
-Sound sound = contentLoader.LoadContent<Sound>("audio/effect.ogg");
-SoundManagerService audio = runtime.Context.GetService<SoundManagerService>();
-SoundPlayback playback = audio.CreatePlayback(sound);
-audio.SetVolume(playback, 0.5f);
-audio.SetPitch(playback, 1.0f);
-audio.SetLooping(playback, true);
-audio.Play(playback);
+// In a scene, entity, or logic:
+[TypeOInject]
+private SoundManager Sounds { get; set; }
+
+// Once initialized:
+Sound player = Sounds.Create<Sound>();
+SoundContent sound = player.ContentLoader.LoadContent<SoundContent>("audio/effect.ogg");
+SoundPlayback playback = player.CreatePlayback(sound);
+player.SetVolume(playback, 0.5f);
+player.SetPitch(playback, 1.0f);
+player.SetLooping(playback, true);
+player.Play(playback);
 ```
 
-The module registers `SoundManagerService`, which can also be injected into a
-TypeO object with `[TypeOInject]`. For immediate playback, `audio.Play(sound)`
+The module registers an owner-scoped `SoundManager` injection. For immediate playback, `player.Play(sound)`
 creates, starts and returns a handle. Keep the handle for as long as it is needed.
 Later, for example:
 
 ```csharp
-audio.Pause(playback);
-audio.Play(playback); // Resume
-audio.Stop(playback);
-audio.Release(playback);
-contentLoader.UnloadContent(sound);
+player.PausePlayback(playback);
+player.Play(playback); // Resume
+player.Stop(playback);
+player.Release(playback);
+player.ContentLoader.UnloadContent(sound);
 ```
 
 Each playback instance has its own source and state, so the same sound can play
@@ -55,7 +68,8 @@ handle, including state, volume, pitch and looping. Playback is non-spatial.
 starts a stopped instance from the beginning. A non-looping instance stops when
 it finishes; it remains available for reuse until released. Releasing an instance
 stops it. Unloading sound content automatically stops and releases all its
-instances; service cleanup releases any remaining sounds and instances. Using a
+instances; parent cleanup releases its sounds and their playbacks. Module cleanup
+releases remaining audio buffers and the device. Using a
 released handle for playback operations throws `ObjectDisposedException`.
 
 The sound exposes its duration, sample rate, channel count, OpenAL buffer handle
