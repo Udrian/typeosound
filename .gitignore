@@ -1,0 +1,8 @@
+[Bb]in/
+[Oo]bj/
+.vs/
+TestResults/
+typeo_override.json
+*.sln
+*.slnx
+*.csproj

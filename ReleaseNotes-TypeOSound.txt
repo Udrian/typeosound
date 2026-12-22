@@ -1,0 +1,3 @@
+TypeOSound 0.1.0
+
+Initial runtime, editor and test project scaffold. Audio playback is not yet implemented.

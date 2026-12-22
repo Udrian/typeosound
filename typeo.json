@@ -1,0 +1,62 @@
+{
+  "name": "TypeOSound",
+  "version": "0.1.0",
+  "externals": [],
+  "dependencies": [
+    "Udrian@TypeOCore-1.0.0",
+    "Udrian@TypeOTK-1.0.1",
+    "Udrian@TypeD-1.0.1;dev",
+    "Avalonia-12.1.4;nuget;dev",
+    "coverlet.collector-10.1.0;nuget;test",
+    "Microsoft.NET.Test.Sdk-18.11.0;nuget;test",
+    "xunit-2.9.3;nuget;test",
+    "xunit.runner.visualstudio-4.0.1;nuget;test"
+  ],
+  "type": "module",
+  "project": [
+    {
+      "Name": "TypeOSound",
+      "type": "",
+      "depends_on": [],
+      "propertyGroup": {
+        "Nullable": "disable"
+      },
+      "packageReferences": {}
+    },
+    {
+      "Name": "TypeDSound",
+      "type": "dev",
+      "depends_on": [
+        "TypeOSound"
+      ],
+      "propertyGroup": {
+        "Nullable": "disable"
+      },
+      "packageReferences": {}
+    },
+    {
+      "Name": "TypeOSoundTest",
+      "type": "test",
+      "depends_on": [
+        "TypeOSound",
+        "TypeDSound"
+      ],
+      "propertyGroup": {
+        "IsPackable": "false"
+      },
+      "packageReferences": {
+        "coverlet.collector": {
+          "PrivateAssets": "all",
+          "IncludeAssets": "runtime; build; native; contentfiles; analyzers; buildtransitive"
+        },
+        "xunit.runner.visualstudio": {
+          "PrivateAssets": "all",
+          "IncludeAssets": "runtime; build; native; contentfiles; analyzers; buildtransitive"
+        }
+      },
+      "usingStatements": [
+        "Xunit"
+      ]
+    }
+  ]
+}
