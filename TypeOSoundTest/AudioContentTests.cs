@@ -1,6 +1,13 @@
 using System.Buffers.Binary;
 using OpenTK.Audio.OpenAL;
 using NAudio.Wave;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using TypeD.Models.Data.Hooks;
+using TypeD.Models.Interfaces;
+using TypeDSound;
 using TypeOEngine.Typedeaf.Core;
 using TypeOEngine.Typedeaf.Core.Attributes;
 using TypeOEngine.Typedeaf.Core.Engine;
@@ -12,8 +19,142 @@ using RuntimeSound = TypeOEngine.Typedeaf.Sound.Sound;
 
 namespace TypeOSoundTest;
 
+[Collection("Audio and headless")]
 public class AudioContentTests
 {
+    [Fact]
+    public async Task PreviewControlsPlaySeekAndReleaseOnDetach()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.wav");
+        try
+        {
+            using (var writer = new WaveFileWriter(path, new WaveFormat(22050, 16, 1)))
+                writer.Write(new byte[22050 * 2 * 2]);
+            using var session = HeadlessUnitTestSession.StartNew(typeof(SoundContentTests.TestAppBuilder));
+            await session.Dispatch(() =>
+            {
+                var type = typeof(TypeDSoundInitializer).Assembly.GetType("TypeDSound.SoundPreview", true)!;
+                var log = new PreviewTestLog();
+                using var preview = (IDisposable)Activator.CreateInstance(type,
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                    null, [log], null)!;
+                var create = (Action<ContentPreviewHook>)Delegate.CreateDelegate(
+                    typeof(Action<ContentPreviewHook>), preview, type.GetMethod("CreatePreview",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!);
+
+                var selector = new ContentPreviewHook { Presentation = ContentPreviewPresentation.Selector, GetPath = () => path };
+                create(selector);
+                var grid = Assert.IsType<Grid>(selector.Result);
+                var window = new Window { Content = grid };
+                window.Show();
+                var play = Assert.IsType<Button>(grid.Children[0]);
+                var pause = Assert.IsType<Button>(grid.Children[1]);
+                var stop = Assert.IsType<Button>(grid.Children[2]);
+                var current = Assert.IsType<TextBlock>(grid.Children[3]);
+                var slider = Assert.IsType<Slider>(grid.Children[4]);
+                var total = Assert.IsType<TextBlock>(grid.Children[5]);
+                Assert.InRange(slider.Maximum, 1.99, 2.01);
+                Assert.Equal("0:02.00", total.Text);
+                slider.Value = 1;
+                Assert.InRange(slider.Value, 0.99, 1.01);
+                Assert.Equal("0:01.00", current.Text);
+                play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(pause.IsEnabled);
+                pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(play.IsEnabled);
+                Assert.InRange(slider.Value, 0.99, 1.1);
+                slider.Value = 1;
+                Assert.InRange(slider.Value, 0.99, 1.01);
+                stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(0, slider.Value);
+                slider.Value = 1;
+                Assert.InRange(slider.Value, 0.99, 1.01);
+
+                string selected = null!;
+                var changed = new PreviewTestPath();
+                var inline = new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Inline, ContentType = typeof(Sound),
+                    GetPath = () => selected, PathSource = changed
+                };
+                create(inline);
+                var button = Assert.IsType<Button>(inline.Result);
+                window.Content = button;
+                Assert.False(button.IsEnabled);
+                selected = path;
+                changed.Notify();
+                Assert.True(button.IsEnabled);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var menu = new ContentPreviewHook { Presentation = ContentPreviewPresentation.Menu, GetPath = () => path };
+                create(menu);
+                var item = Assert.IsType<MenuItem>(menu.Result);
+                Assert.Equal("Stop playing", item.Header);
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                create(menu);
+                Assert.Equal("Play", Assert.IsType<MenuItem>(menu.Result).Header);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                preview.Dispose();
+                Assert.False(button.IsEnabled);
+                window.Close();
+                Assert.Empty(log.Messages);
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(path);
+            Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+        }
+    }
+
+    private sealed class PreviewTestPath : System.ComponentModel.INotifyPropertyChanged
+    {
+        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+        public void Notify() => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("Value"));
+    }
+
+    private sealed class PreviewTestLog : ILogModel
+    {
+        public List<string> Messages { get; } = new();
+        public void Init(IResourceModel resources) { }
+        public void AttachLogOutput(string name, Action<string> action) { }
+        public void DetachLogOutput(string name) { }
+        public void Log(string message) => Messages.Add(message);
+    }
+
+    [Fact]
+    public void FilePlayerSupportsSeekingPausingAndStopping()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        try
+        {
+            using var player = new SoundFilePlayer(Fixture("tone.wav"));
+            Assert.InRange(player.Duration.TotalSeconds, 0.099, 0.101);
+            Assert.Throws<ArgumentOutOfRangeException>(() => player.Position = TimeSpan.FromSeconds(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => player.Position = player.Duration + TimeSpan.FromSeconds(1));
+            player.Position = TimeSpan.FromSeconds(0.05);
+            player.Play();
+            player.Pause();
+            Assert.True(player.IsPaused);
+            Assert.InRange(player.Position.TotalSeconds, 0.045, 0.1);
+            player.Play();
+            Assert.True(player.IsPlaying);
+            player.Stop();
+            Assert.Equal(TimeSpan.Zero, player.Position);
+            player.Position = player.Duration;
+            Assert.Equal(player.Duration, player.Position);
+            player.Play();
+            Assert.True(player.IsPlaying);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+        }
+    }
+
     [Theory]
     [InlineData("tone.wav", 1)]
     [InlineData("tone.ogg", 2)]

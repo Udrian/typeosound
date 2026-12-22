@@ -66,17 +66,25 @@ internal sealed class AudioDevice : IDisposable
                 throw new ObjectDisposedException(nameof(Sound), "The audio buffer has been unloaded.");
             if (!ReferenceEquals(sound.Device, this))
                 throw new ArgumentException("The sound is not loaded by this audio device.", nameof(sound));
-            ValidateBuffer(sound.BufferId);
+            return CreateSource(sound.BufferId);
+        }
+    }
+
+    internal PlaybackSource CreateSource(int buffer)
+    {
+        lock (ContextLock)
+        {
+            ValidateBuffer(buffer);
             return WithContext(() =>
             {
                 var handle = AL.GenSource();
                 CheckError("creating an audio source");
                 try
                 {
-                    AL.Source(handle, ALSourcei.Buffer, sound.BufferId);
+                    AL.Source(handle, ALSourcei.Buffer, buffer);
                     AL.Source(handle, ALSourceb.SourceRelative, true);
                     CheckError("configuring an audio source");
-                    var source = new PlaybackSource(handle, sound.BufferId);
+                    var source = new PlaybackSource(handle, buffer);
                     Sources.Add(source);
                     return source;
                 }

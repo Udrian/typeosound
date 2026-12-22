@@ -23,6 +23,8 @@ public class TypeDSoundInitializer : TypeDModuleInitializer
     private IContentProvider ContentProvider { get; set; }
     private IComponentProvider ComponentProvider { get; set; }
     private IHookModel HookModel { get; set; }
+    private SoundPreview Preview { get; set; }
+    private Action<ContentPreviewHook> PreviewHook { get; set; }
 
     /// <inheritdoc/>
     public override void Initializer(Project project)
@@ -34,6 +36,9 @@ public class TypeDSoundInitializer : TypeDModuleInitializer
         ComponentProvider = Resources.Get<IComponentProvider>();
         ComponentProvider.AddBaseTypeComponent(EditorSoundComponent.Create());
         HookModel = Resources.Get<IHookModel>();
+        Preview = new SoundPreview(Resources.Get<ILogModel>());
+        PreviewHook = Preview.CreatePreview;
+        HookModel.AddHook(PreviewHook);
         HookModel.AddHook<ViewerModulesHook>(AddViewerModule);
         HookModel.AddHook<ChildrenFilterHook>(SoundComponentTemplate.FilterChildren);
         HookModel.AddHook<ViewerObjectCreateHook>(CreateSound);
@@ -56,6 +61,8 @@ public class TypeDSoundInitializer : TypeDModuleInitializer
         HookModel.RemoveHook<ViewerObjectCreateHook>(CreateSound);
         HookModel.RemoveHook<ViewerObjectRemoveHook>(RemoveSound);
         HookModel.RemoveHook<ViewerClearingHook>(ClearSounds);
+        HookModel.RemoveHook(PreviewHook);
+        Preview.Dispose();
     }
 
     private static void AddViewerModule(ViewerModulesHook hook) =>

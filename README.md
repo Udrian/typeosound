@@ -13,7 +13,11 @@ buffer. The whole file is kept in memory; streaming is not yet implemented.
 Ogg files must contain a single logical Vorbis stream.
 
 In TypeD, WAV, Ogg Vorbis and MP3 files appear as sound content with a default
-sound thumbnail and can be selected for compatible content properties.
+sound thumbnail and can be selected for compatible content properties. Preview a
+sound from its content-panel context menu or the play button beside a sound
+property. The content selector also provides play, pause, stop, and seek
+controls with elapsed and total time. Preview playback stops when the selector
+closes or its selected file changes.
 
 Add a sound component under a scene, entity or logic to configure its
 sound, volume, pitch, looping, auto-play and overlapping playback. Auto-play is

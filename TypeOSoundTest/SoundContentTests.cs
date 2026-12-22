@@ -31,6 +31,7 @@ using EditorSoundComponent = TypeDSound.Components.SoundComponent;
 
 namespace TypeOSoundTest;
 
+[Collection("Audio and headless")]
 public class SoundContentTests
 {
     [Fact]
@@ -69,6 +70,23 @@ public class SoundContentTests
 
                 initializer.Initializer(project);
                 Assert.Single(components.GetBaseTypeComponents(), component => component.FullName == typeof(RuntimeSoundComponent).FullName);
+                var previewPath = Path.Combine(directory, "effect.WAV");
+                Assert.IsType<Avalonia.Controls.MenuItem>(hooks.Shoot(new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Menu, GetPath = () => previewPath
+                }).Result);
+                Assert.IsType<Avalonia.Controls.Button>(hooks.Shoot(new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Inline, ContentType = typeof(AudioContent), GetPath = () => previewPath
+                }).Result);
+                Assert.IsType<Avalonia.Controls.Grid>(hooks.Shoot(new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Selector, GetPath = () => previewPath
+                }).Result);
+                Assert.Null(hooks.Shoot(new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Menu, GetPath = () => "image.png"
+                }).Result);
                 var previousResources = ViewModelBase.ResourceModel;
                 typeof(ViewModelBase).GetProperty(nameof(ViewModelBase.ResourceModel))!.SetValue(null, resources);
                 try
@@ -150,6 +168,10 @@ public class SoundContentTests
                 }
 
                 initializer.Uninitializer();
+                Assert.Null(hooks.Shoot(new ContentPreviewHook
+                {
+                    Presentation = ContentPreviewPresentation.Menu, GetPath = () => previewPath
+                }).Result);
                 var removedFilter = new FilterHelper();
                 hooks.Shoot(new ChildrenFilterHook { Parent = CoreComponent.SceneComponent(), Filter = removedFilter });
                 Assert.DoesNotContain(typeof(RuntimeSoundComponent).FullName!, removedFilter.Filters);
