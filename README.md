@@ -11,6 +11,9 @@ Ogg Vorbis or MP3 file. Mono and stereo audio is decoded into a 16-bit OpenAL
 buffer. The whole file is kept in memory; streaming and playback controls are
 not yet implemented. Ogg files must contain a single logical Vorbis stream.
 
+In TypeD, WAV, Ogg Vorbis and MP3 files appear as sound content with a default
+sound thumbnail and can be selected for compatible content properties.
+
 ```csharp
 using TypeOEngine.Typedeaf.Sound;
 using TypeOEngine.Typedeaf.Sound.Contents;

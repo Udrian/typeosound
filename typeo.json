@@ -1,7 +1,9 @@
 {
   "name": "TypeOSound",
   "version": "0.1.0",
-  "externals": [],
+  "externals": [
+    "Assets/Icons/**;dev"
+  ],
   "dependencies": [
     "Udrian@TypeOCore-1.0.0",
     "Udrian@TypeOTK-1.0.1",
@@ -12,6 +14,7 @@
     "NLayer-3.1.1;nuget",
     "NVorbis-0.10.5;nuget",
     "Avalonia-12.1.4;nuget;dev",
+    "Avalonia.Headless-12.1.4;nuget;test",
     "coverlet.collector-10.1.0;nuget;test",
     "Microsoft.NET.Test.Sdk-18.11.0;nuget;test",
     "xunit-2.9.3;nuget;test",
@@ -47,7 +50,17 @@
       "propertyGroup": {
         "Nullable": "disable"
       },
-      "packageReferences": {}
+      "packageReferences": {},
+      "itemGroups": [
+        {
+          "items": [
+            {
+              "name": "EmbeddedResource",
+              "include": "Assets\\Icons\\sound.png"
+            }
+          ]
+        }
+      ]
     },
     {
       "Name": "TypeOSoundTest",
