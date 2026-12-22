@@ -1,8 +1,34 @@
 # TypeOSound
 
-TypeOSound is a TypeO sound module scaffold. It does not yet implement audio playback.
-It contains the runtime, editor and test projects and depends on TypeOCore,
+TypeOSound contains runtime, editor and test projects and depends on TypeOCore,
 TypeOTK and TypeD (editor only).
+
+## Audio content
+
+Load `SoundModule` when configuring TypeO, then use
+`ContentLoader.LoadContent<Sound>(path)` to load a WAV (8-, 16-, 24- or 32-bit uncompressed PCM),
+Ogg Vorbis or MP3 file. Mono and stereo audio is decoded into a 16-bit OpenAL
+buffer. The whole file is kept in memory; streaming and playback controls are
+not yet implemented. Ogg files must contain a single logical Vorbis stream.
+
+```csharp
+using TypeOEngine.Typedeaf.Sound;
+using TypeOEngine.Typedeaf.Sound.Contents;
+
+// Configure the game:
+typeO.LoadModule<SoundModule>();
+
+// From an initialized game or entity:
+Sound sound = ContentLoader.LoadContent<Sound>("audio/effect.ogg");
+ContentLoader.UnloadContent(sound);
+```
+
+The sound exposes its duration, sample rate, channel count, OpenAL buffer handle
+and owning context. OpenAL operations on the handle require that context to be
+current. Release a sound with `ContentLoader.UnloadContent(sound)`; remaining
+buffers and the audio device are released when the module is cleaned up.
+An OpenAL Soft native library is included for supported desktop platforms, and
+an available audio device is required when the first sound is loaded.
 
 Initialize the TypeR submodule, then run `create_project_files.bat` on Windows
 or `create_project_files.sh` on Unix to generate the solution and projects.

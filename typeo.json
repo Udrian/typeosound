@@ -6,6 +6,11 @@
     "Udrian@TypeOCore-1.0.0",
     "Udrian@TypeOTK-1.0.1",
     "Udrian@TypeD-1.0.1;dev",
+    "OpenTK.Audio.OpenAL-4.9.4;nuget",
+    "Silk.NET.OpenAL.Soft.Native-1.23.1;nuget",
+    "NAudio.Core-2.2.1;nuget",
+    "NLayer-3.1.1;nuget",
+    "NVorbis-0.10.5;nuget",
     "Avalonia-12.1.4;nuget;dev",
     "coverlet.collector-10.1.0;nuget;test",
     "Microsoft.NET.Test.Sdk-18.11.0;nuget;test",
@@ -21,7 +26,17 @@
       "propertyGroup": {
         "Nullable": "disable"
       },
-      "packageReferences": {}
+      "packageReferences": {},
+      "itemGroups": [
+        {
+          "items": [
+            {
+              "name": "InternalsVisibleTo",
+              "include": "TypeOSoundTest"
+            }
+          ]
+        }
+      ]
     },
     {
       "Name": "TypeDSound",
@@ -56,6 +71,17 @@
       },
       "usingStatements": [
         "Xunit"
+      ],
+      "itemGroups": [
+        {
+          "items": [
+            {
+              "name": "None",
+              "update": "Fixtures\\*",
+              "copyToOutputDirectory": "PreserveNewest"
+            }
+          ]
+        }
       ]
     }
   ]
