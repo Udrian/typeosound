@@ -2,9 +2,11 @@ using System.Buffers.Binary;
 using OpenTK.Audio.OpenAL;
 using NAudio.Wave;
 using TypeOEngine.Typedeaf.Core;
+using TypeOEngine.Typedeaf.Core.Attributes;
 using TypeOEngine.Typedeaf.Core.Engine;
 using TypeOEngine.Typedeaf.Sound;
 using TypeOEngine.Typedeaf.Sound.Contents;
+using TypeOEngine.Typedeaf.Sound.Services;
 
 namespace TypeOSoundTest;
 
@@ -145,10 +147,162 @@ public class AudioContentTests
         }
     }
 
+    [Fact]
+    public void PlaybackInstancesControlIndependentSourcesAndFinish()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("playback-test").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            var manager = runtime.Context.GetService<SoundManagerService>();
+            Assert.NotNull(manager);
+            Assert.True(manager.Initialized);
+            Assert.Same(manager, ((AudioTestGame)runtime.Context.Game).SoundManager);
+            var sound = runtime.Context.Game.ContentLoader.LoadContent<Sound>(Fixture("tone.wav"));
+            var first = manager.CreatePlayback(sound);
+            var second = manager.CreatePlayback(sound);
+            Assert.Equal(SoundPlaybackState.Initial, manager.GetState(first));
+            Assert.Equal(1, manager.GetVolume(first));
+            Assert.Equal(1, manager.GetPitch(first));
+            Assert.False(manager.GetLooping(first));
+            manager.SetVolume(first, 0.4f);
+            manager.SetPitch(first, 1.25f);
+            manager.SetLooping(first, true);
+            Assert.Equal(0.4f, manager.GetVolume(first), 3);
+            Assert.Equal(1.25f, manager.GetPitch(first), 3);
+            Assert.True(manager.GetLooping(first));
+            Assert.Equal(1, manager.GetVolume(second));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => manager.SetVolume(first, -1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => manager.SetVolume(first, float.NaN));
+            Assert.Throws<ArgumentOutOfRangeException>(() => manager.SetPitch(first, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => manager.SetPitch(first, float.PositiveInfinity));
+            manager.SetLooping(second, true);
+            manager.Play(first);
+            manager.Play(second);
+            Assert.Equal(SoundPlaybackState.Playing, manager.GetState(first));
+            manager.Pause(first);
+            Assert.Equal(SoundPlaybackState.Paused, manager.GetState(first));
+            manager.Play(first);
+            Assert.Equal(SoundPlaybackState.Playing, manager.GetState(first));
+            manager.Stop(first);
+            Assert.Equal(SoundPlaybackState.Stopped, manager.GetState(first));
+            Assert.Equal(SoundPlaybackState.Playing, manager.GetState(second));
+
+            manager.SetLooping(first, false);
+            manager.Play(first);
+            Assert.True(SpinWait.SpinUntil(() => manager.GetState(first) == SoundPlaybackState.Stopped, TimeSpan.FromSeconds(5)));
+            manager.Play(first);
+            Assert.NotEqual(SoundPlaybackState.Initial, manager.GetState(first));
+            manager.Release(first);
+            manager.Release(first);
+            Assert.Throws<ObjectDisposedException>(() => manager.Play(first));
+            var oneShot = manager.Play(sound);
+            Assert.NotEqual(SoundPlaybackState.Initial, manager.GetState(oneShot));
+            manager.Release(oneShot);
+        }
+        finally
+        {
+            try
+            {
+                if (runtime.Context.Game.Initialized)
+                    runtime.Context.Cleanup();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+            }
+        }
+    }
+
+    [Fact]
+    public void UnloadAndModuleCleanupReleaseSourcesWithoutAffectingOtherSounds()
+    {
+        var oldDriver = Environment.GetEnvironmentVariable("ALSOFT_DRIVERS");
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        var runtime = (TypeO)TypeO.Create<AudioTestGame>("source-lifetime").LoadModule<SoundModule>();
+        var otherRuntime = (TypeO)TypeO.Create<AudioTestGame>("other-device").LoadModule<SoundModule>();
+        try
+        {
+            runtime.Start();
+            otherRuntime.Start();
+            var manager = runtime.Context.GetService<SoundManagerService>();
+            var otherManager = otherRuntime.Context.GetService<SoundManagerService>();
+            var loader = runtime.Context.Game.ContentLoader;
+            var sound = loader.LoadContent<Sound>(Fixture("tone.wav"));
+            var otherSound = loader.LoadContent<Sound>(Fixture("tone.ogg"));
+            var foreignSound = otherRuntime.Context.Game.ContentLoader.LoadContent<Sound>(Fixture("tone.wav"));
+            Assert.Throws<ArgumentNullException>(() => manager.CreatePlayback(null!));
+            Assert.Throws<ArgumentException>(() => manager.CreatePlayback(foreignSound));
+            Assert.Throws<ArgumentNullException>(() => manager.GetState(null!));
+
+            var previous = ALC.GetCurrentContext();
+            try
+            {
+                Assert.True(ALC.MakeContextCurrent(foreignSound.AudioContext));
+                var first = manager.CreatePlayback(sound);
+                var second = manager.CreatePlayback(sound);
+                var survivor = manager.CreatePlayback(otherSound);
+                Assert.Throws<ArgumentException>(() => otherManager.Play(first));
+                Assert.Throws<ArgumentException>(() => otherManager.Release(first));
+                manager.SetLooping(first, true);
+                manager.SetLooping(second, true);
+                manager.SetLooping(survivor, true);
+                manager.Play(first);
+                manager.Play(second);
+                manager.Play(survivor);
+                Assert.Equal(foreignSound.AudioContext, ALC.GetCurrentContext());
+                loader.UnloadContent(sound);
+                Assert.Equal(foreignSound.AudioContext, ALC.GetCurrentContext());
+                Assert.Throws<ObjectDisposedException>(() => manager.Play(first));
+                Assert.Throws<ObjectDisposedException>(() => manager.GetState(second));
+                Assert.Throws<ObjectDisposedException>(() => manager.CreatePlayback(sound));
+                manager.Release(first);
+                Assert.Equal(SoundPlaybackState.Playing, manager.GetState(survivor));
+
+                var replacement = manager.CreatePlayback(otherSound);
+                manager.SetLooping(replacement, true);
+                manager.Play(replacement);
+                Assert.Throws<ObjectDisposedException>(() => manager.Stop(first));
+                Assert.Equal(SoundPlaybackState.Playing, manager.GetState(replacement));
+                runtime.Context.Cleanup();
+                Assert.False(manager.Initialized);
+                Assert.Throws<ObjectDisposedException>(() => manager.Stop(survivor));
+                Assert.Throws<ObjectDisposedException>(() => manager.GetState(replacement));
+                Assert.Throws<InvalidOperationException>(() => manager.CreatePlayback(otherSound));
+                manager.Release(replacement);
+                Assert.Equal(foreignSound.AudioContext, ALC.GetCurrentContext());
+            }
+            finally
+            {
+                Assert.True(ALC.MakeContextCurrent(previous));
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (runtime.Context.Game.Initialized)
+                    runtime.Context.Cleanup();
+                if (otherRuntime.Context.Game.Initialized)
+                    otherRuntime.Context.Cleanup();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", oldDriver);
+            }
+        }
+    }
+
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 
     public class AudioTestGame : Game
     {
+        [TypeOInject]
+        public SoundManagerService SoundManager { get; private set; } = null!;
+
         public AudioTestGame() => RunSynchronously = false;
         public override void Update(double dt) { }
         public override void Draw() { }
