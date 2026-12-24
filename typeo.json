@@ -6,8 +6,8 @@
   ],
   "dependencies": [
     "Udrian@TypeOCore-2.1.0",
-    "Udrian@TypeOTK-2.1.0",
-    "Udrian@TypeD-1.2.0;dev",
+    "Udrian@TypeOTK-3.0.0",
+    "Udrian@TypeD-2.0.0;dev",
     "OpenTK.Audio.OpenAL-4.9.4;nuget",
     "Silk.NET.OpenAL.Soft.Native-1.23.1;nuget",
     "NAudio.Core-2.2.1;nuget",
